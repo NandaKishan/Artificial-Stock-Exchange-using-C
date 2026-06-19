@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stock Exchange Simulator</title>
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --bg2: #111827;
+    --bg3: #1a2235;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.13);
+    --text: #e8edf5;
+    --muted: #6b7a99;
+    --accent: #3b82f6;
+    --accent2: #60a5fa;
+    --green: #10b981;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --purple: #8b5cf6;
+    --cyan: #06b6d4;
+    --font: 'Inter', system-ui, -apple-system, sans-serif;
+    --mono: 'JetBrains Mono', 'Fira Code', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); min-height: 100vh; overflow-x: hidden; }
+
+  /* ── Layout ── */
+  .app { display: grid; grid-template-rows: 56px 1fr; height: 100vh; overflow: hidden; }
+  .main { display: grid; grid-template-columns: 280px 1fr 300px; overflow: hidden; }
+
+  /* ── Header ── */
+  header {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 20px; gap: 24px;
+    z-index: 10;
+  }
+  .logo { font-size: 16px; font-weight: 700; letter-spacing: -0.5px; color: var(--text); display: flex; align-items: center; gap: 8px; }
+  .logo span { color: var(--accent); }
+  .header-stats { display: flex; gap: 20px; margin-left: auto; }
+  .hstat { display: flex; flex-direction: column; align-items: flex-end; }
+  .hstat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+  .hstat-val { font-size: 14px; font-weight: 600; font-family: var(--mono); }
+  .tick-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.8)} }
+  .sim-speed { display: flex; align-items: center; gap: 8px; }
+  .btn { background: rgba(255,255,255,0.06); border: 1px solid var(--border2); color: var(--text); padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; font-family: var(--font); transition: all 0.15s; }
+  .btn:hover { background: rgba(255,255,255,0.1); }
+  .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-pause { color: var(--amber); border-color: var(--amber); }
+  .btn-pause.paused { background: var(--amber); color: #000; }
+
+  /* ── Left Panel — Stock List ── */
+  .panel-left { background: var(--bg2); border-right: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column; }
+  .panel-title { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; padding: 16px 16px 8px; }
+  .stock-row {
+    padding: 10px 16px; cursor: pointer; border-bottom: 1px solid var(--border);
+    transition: background 0.15s; display: flex; align-items: center; gap: 10px;
+  }
+  .stock-row:hover { background: rgba(255,255,255,0.03); }
+  .stock-row.selected { background: rgba(59,130,246,0.08); border-left: 2px solid var(--accent); }
+  .stock-ticker { font-size: 13px; font-weight: 700; font-family: var(--mono); color: var(--text); width: 42px; }
+  .stock-info { flex: 1; }
+  .stock-name { font-size: 11px; color: var(--muted); line-height: 1.3; }
+  .stock-price { font-size: 13px; font-weight: 600; font-family: var(--mono); text-align: right; }
+  .stock-change { font-size: 10px; text-align: right; font-family: var(--mono); }
+  .pos { color: var(--green); }
+  .neg { color: var(--red); }
+  .mini-chart { width: 60px; height: 28px; }
+
+  /* ── Center — Chart & Trading ── */
+  .panel-center { display: flex; flex-direction: column; overflow: hidden; }
+  .chart-area { flex: 1; padding: 16px; position: relative; min-height: 0; }
+  .chart-header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .chart-ticker { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+  .chart-price-big { font-size: 28px; font-weight: 700; font-family: var(--mono); }
+  .chart-change-big { font-size: 14px; font-weight: 600; }
+  .chart-stats { display: flex; gap: 20px; margin-bottom: 12px; }
+  .cstat { display: flex; flex-direction: column; }
+  .cstat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .cstat-val { font-size: 12px; font-weight: 600; font-family: var(--mono); }
+  canvas#mainChart { width: 100%; border-radius: 8px; }
+
+  /* ── Trading Panel ── */
+  .trade-section { border-top: 1px solid var(--border); padding: 14px 16px; background: var(--bg2); }
+  .trade-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .trade-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  input[type=number], select {
+    width: 100%; background: var(--bg3); border: 1px solid var(--border2); color: var(--text);
+    padding: 8px 10px; border-radius: 6px; font-size: 13px; font-family: var(--mono);
+    outline: none; transition: border-color 0.15s;
+  }
+  input[type=number]:focus, select:focus { border-color: var(--accent); }
+  .trade-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .btn-buy { background: var(--green); border: none; color: #fff; padding: 10px; border-radius: 6px; cursor: pointer; font-weight: 700; font-size: 13px; font-family: var(--font); transition: all 0.15s; }
+  .btn-buy:hover { background: #059669; transform: translateY(-1px); }
+  .btn-sell { background: var(--red); border: none; color: #fff; padding: 10px; border-radius: 6px; cursor: pointer; font-weight: 700; font-size: 13px; font-family: var(--font); transition: all 0.15s; }
+  .btn-sell:hover { background: #dc2626; transform: translateY(-1px); }
+  .trade-cost { font-size: 11px; color: var(--muted); margin-top: 6px; text-align: right; font-family: var(--mono); }
+
+  /* ── Right Panel — Portfolio ── */
+  .panel-right { background: var(--bg2); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; }
+  .portfolio-summary { padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
+  .port-val { font-size: 22px; font-weight: 800; font-family: var(--mono); }
+  .port-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .port-num { font-family: var(--mono); font-size: 11px; }
+  .port-bar { height: 4px; background: var(--bg3); border-radius: 2px; margin: 8px 0; overflow: hidden; }
+  .port-bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--purple)); border-radius: 2px; transition: width 0.8s ease; }
+  .holdings-section { flex: 1; overflow-y: auto; }
+  .holding-row { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: center; }
+  .hold-ticker { font-size: 12px; font-weight: 700; font-family: var(--mono); width: 40px; color: var(--accent2); }
+  .hold-info { flex: 1; }
+  .hold-qty { font-size: 11px; color: var(--muted); }
+  .hold-avg { font-size: 11px; color: var(--muted); }
+  .hold-val { text-align: right; }
+  .hold-valnum { font-size: 12px; font-weight: 600; font-family: var(--mono); }
+  .hold-pnl { font-size: 11px; font-family: var(--mono); }
+
+  /* ── Transaction History ── */
+  .txn-section { border-top: 1px solid var(--border); max-height: 200px; overflow-y: auto; }
+  .txn-row { padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); font-size: 11px; animation: fadeInSlide 0.4s ease; }
+  @keyframes fadeInSlide { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} }
+  .txn-side-buy  { color: var(--green); font-weight: 700; font-family: var(--mono); }
+  .txn-side-sell { color: var(--red);   font-weight: 700; font-family: var(--mono); }
+
+  /* ── News Ticker ── */
+  .news-bar { background: rgba(245,158,11,0.08); border-top: 1px solid rgba(245,158,11,0.2); padding: 6px 16px; font-size: 11px; color: var(--amber); display: flex; align-items: center; gap: 10px; overflow: hidden; }
+  .news-badge { background: var(--amber); color: #000; font-weight: 700; font-size: 9px; padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
+  .news-text { white-space: nowrap; animation: scroll-left 18s linear infinite; }
+  @keyframes scroll-left { 0%{transform:translateX(100%)} 100%{transform:translateX(-100%)} }
+
+  /* ── Notification toast ── */
+  #toast {
+    position: fixed; bottom: 24px; right: 24px; background: var(--bg3);
+    border: 1px solid var(--border2); border-radius: 8px; padding: 12px 18px;
+    font-size: 13px; z-index: 100; opacity: 0; transform: translateY(10px);
+    transition: all 0.3s ease; pointer-events: none; max-width: 280px;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  #toast.ok   { border-color: var(--green); }
+  #toast.err  { border-color: var(--red); }
+
+  /* ── Price flash ── */
+  .flash-up   { animation: flashUp 0.6s ease; }
+  .flash-down { animation: flashDown 0.6s ease; }
+  @keyframes flashUp   { 0%{background:rgba(16,185,129,0.2)} 100%{background:transparent} }
+  @keyframes flashDown { 0%{background:rgba(239,68,68,0.2)}  100%{background:transparent} }
+
+  /* ── Market Index chart ── */
+  #indexCanvas { width: 100%; height: 56px; display: block; }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="2" y="10" width="3" height="10" rx="1" fill="#3b82f6"/><rect x="7" y="6" width="3" height="14" rx="1" fill="#60a5fa"/><rect x="12" y="2" width="3" height="18" rx="1" fill="#93c5fd"/><rect x="17" y="8" width="3" height="12" rx="1" fill="#3b82f6"/></svg>
+    <span>Stock</span>Exchange
+  </div>
+  <canvas id="indexCanvas" width="200" height="56" style="width:200px;height:56px;"></canvas>
+  <div class="header-stats">
+    <div class="hstat"><span class="hstat-label">Index</span><span class="hstat-val" id="hIndex">—</span></div>
+    <div class="hstat"><span class="hstat-label">Idx Chg</span><span class="hstat-val" id="hIdxChg">—</span></div>
+    <div class="hstat"><span class="hstat-label">Tick</span><span class="hstat-val" id="hTick">0</span></div>
+  </div>
+  <div class="tick-indicator" id="tickDot"></div>
+  <div class="sim-speed">
+    <button class="btn" onclick="setSpeed(2000)" id="spd2">0.5×</button>
+    <button class="btn active" onclick="setSpeed(1200)" id="spd1">1×</button>
+    <button class="btn" onclick="setSpeed(400)" id="spd3">3×</button>
+  </div>
+  <button class="btn btn-pause" id="pauseBtn" onclick="togglePause()">⏸ Pause</button>
+</header>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- LEFT: Stock List -->
+  <div class="panel-left">
+    <div class="panel-title">Market</div>
+    <div id="stockList"></div>
+    <div style="padding:12px 16px; border-top:1px solid var(--border);">
+      <div class="panel-title" style="padding:0 0 8px;">Market Index</div>
+      <div style="position:relative;height:56px;"><canvas id="indexMini" width="248" height="56" style="width:100%;height:56px"></canvas></div>
+    </div>
+  </div>
+
+  <!-- CENTER: Chart + Trading -->
+  <div class="panel-center">
+    <div class="chart-area">
+      <div class="chart-header">
+        <span class="chart-ticker" id="cTicker">APEX</span>
+        <span class="chart-price-big pos" id="cPrice">$0.00</span>
+        <span class="chart-change-big" id="cChange">+0.00%</span>
+      </div>
+      <div class="chart-stats">
+        <div class="cstat"><span class="cstat-label">Open</span><span class="cstat-val" id="cOpen">—</span></div>
+        <div class="cstat"><span class="cstat-label">High</span><span class="cstat-val pos" id="cHigh">—</span></div>
+        <div class="cstat"><span class="cstat-label">Low</span><span class="cstat-val neg" id="cLow">—</span></div>
+        <div class="cstat"><span class="cstat-label">Volume</span><span class="cstat-val" id="cVol">—</span></div>
+        <div class="cstat"><span class="cstat-label">Volatility</span><span class="cstat-val" id="cVol2">—</span></div>
+        <div class="cstat"><span class="cstat-label">Holding</span><span class="cstat-val" id="cHold">0</span></div>
+      </div>
+      <canvas id="mainChart" height="300"></canvas>
+    </div>
+
+    <!-- News Bar -->
+    <div class="news-bar" id="newsBar" style="display:none">
+      <span class="news-badge">NEWS</span>
+      <span class="news-text" id="newsText"></span>
+    </div>
+
+    <!-- Trade Controls -->
+    <div class="trade-section">
+      <div class="trade-grid">
+        <div>
+          <div class="trade-label">Stock</div>
+          <select id="tradeStock" onchange="updateTradeCost()"></select>
+        </div>
+        <div>
+          <div class="trade-label">Quantity</div>
+          <input type="number" id="tradeQty" value="10" min="1" max="9999" oninput="updateTradeCost()">
+        </div>
+      </div>
+      <div class="trade-btns">
+        <button class="btn-buy" onclick="executeTrade('BUY')">▲ BUY</button>
+        <button class="btn-sell" onclick="executeTrade('SELL')">▼ SELL</button>
+      </div>
+      <div class="trade-cost" id="tradeCost">Cost: — &nbsp;|&nbsp; Commission: —</div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Portfolio -->
+  <div class="panel-right">
+    <div class="portfolio-summary">
+      <div class="port-row"><span>Portfolio Value</span></div>
+      <div class="port-val" id="portVal">$50,000.00</div>
+      <div style="margin-top:6px;display:flex;gap:14px">
+        <div><div class="trade-label">Cash</div><div class="port-num" id="portCash">$50,000.00</div></div>
+        <div><div class="trade-label">Invested</div><div class="port-num" id="portInvested">$0.00</div></div>
+        <div><div class="trade-label">P&L</div><div class="port-num" id="portPnl">$0.00</div></div>
+      </div>
+      <div class="port-bar"><div class="port-bar-fill" id="portBarFill" style="width:0%"></div></div>
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted)">
+        <span id="portPct">0% invested</span>
+        <span id="portReturn">Return: 0.00%</span>
+      </div>
+    </div>
+
+    <div class="panel-title" style="padding:12px 14px 6px">Holdings</div>
+    <div class="holdings-section" id="holdings"><div style="padding:20px;text-align:center;color:var(--muted);font-size:12px">No positions yet</div></div>
+
+    <div class="panel-title" style="padding:10px 14px 6px">Recent Trades</div>
+    <div class="txn-section" id="txnList"><div style="padding:14px;text-align:center;color:var(--muted);font-size:11px">No trades yet</div></div>
+  </div>
+</div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ══════════════════════════════════════════════════════════════
+ *  C-LOGIC MIRROR IN JAVASCRIPT
+ *  All algorithms match the C implementation exactly.
+ * ══════════════════════════════════════════════════════════════ */
+
+/* ── Constants (mirror C #defines) ── */
+const PRICE_HISTORY_LEN = 80;
+const INITIAL_CASH      = 50000;
+const COMMISSION_RATE   = 0.001;
+const TXN_HISTORY_LEN   = 100;
+
+/* ── Box-Muller Transform (Algorithm 1) ── */
+function boxMullerNormal() {
+  let u1, u2;
+  do { u1 = Math.random(); } while (u1 === 0);
+  u2 = Math.random();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+/* ── Geometric Brownian Motion (Algorithm 2) ── */
+function gbmNextPrice(S, mu, sigma, dt) {
+  const Z = boxMullerNormal();
+  return S * Math.exp((mu - 0.5 * sigma * sigma) * dt + sigma * Math.sqrt(dt) * Z);
+}
+
+/* ── Rolling Volatility (Algorithm 6) ── */
+function rollingVolatility(history, window) {
+  const n = Math.min(window, history.length);
+  if (n < 2) return 0;
+  const lr = [];
+  for (let i = 1; i < n; i++) {
+    if (history[i-1] > 0) lr.push(Math.log(history[i] / history[i-1]));
+  }
+  if (lr.length < 2) return 0;
+  const mean = lr.reduce((a,b)=>a+b,0)/lr.length;
+  const vr = lr.reduce((a,b)=>a+(b-mean)**2,0)/(lr.length-1);
+  return Math.sqrt(vr) * Math.sqrt(252); // annualised
+}
+
+/* ── Market State (mirrors Market struct) ── */
+const market = {
+  tick: 0,
+  indexBase: 0,
+  indexHistory: [],
+  stocks: [
+    { ticker:'APEX', name:'Apex Systems',    price:142.50, open:142.50, prevClose:142.50, high:142.50, low:142.50, drift:0.08,  vol:0.22, volume:0, history:[], beta:0.95 },
+    { ticker:'BLCK', name:'Blackstone Tech', price: 87.30, open: 87.30, prevClose: 87.30, high: 87.30, low: 87.30, drift:0.05,  vol:0.30, volume:0, history:[], beta:1.10 },
+    { ticker:'CTRL', name:'ControlSoft',     price:231.00, open:231.00, prevClose:231.00, high:231.00, low:231.00, drift:0.12,  vol:0.18, volume:0, history:[], beta:0.85 },
+    { ticker:'DRIV', name:'Drivera Inc.',    price: 56.80, open: 56.80, prevClose: 56.80, high: 56.80, low: 56.80, drift:-0.02, vol:0.35, volume:0, history:[], beta:1.25 },
+    { ticker:'ENRG', name:'EnerCore',        price:198.40, open:198.40, prevClose:198.40, high:198.40, low:198.40, drift:0.07,  vol:0.25, volume:0, history:[], beta:0.90 },
+    { ticker:'FNTK', name:'FinTech Labs',    price: 45.20, open: 45.20, prevClose: 45.20, high: 45.20, low: 45.20, drift:0.15,  vol:0.40, volume:0, history:[], beta:1.30 },
+    { ticker:'GRWT', name:'GrowthBase',      price:320.00, open:320.00, prevClose:320.00, high:320.00, low:320.00, drift:0.10,  vol:0.20, volume:0, history:[], beta:0.88 },
+    { ticker:'HYDX', name:'HydroX',          price:112.60, open:112.60, prevClose:112.60, high:112.60, low:112.60, drift:0.03,  vol:0.28, volume:0, history:[], beta:0.75 },
+  ],
+  portfolio: {
+    cash: INITIAL_CASH,
+    holdings: {},   // ticker -> { qty, avgCost }
+    txns: [],
+  },
+  activeNews: [],
+};
+
+// init histories
+market.stocks.forEach(s => { s.history = [s.price]; });
+market.indexBase = market.stocks.reduce((a,s)=>a+s.price,0)/market.stocks.length;
+market.indexHistory = [market.indexBase];
+
+/* ── Market Tick (Algorithm 3) ── */
+const dt = 1/252;
+function marketTick() {
+  market.tick++;
+
+  // compute news impacts
+  const impacts = {};
+  market.stocks.forEach(s => impacts[s.ticker] = 0);
+  market.activeNews = market.activeNews.filter(n => n.remaining > 0);
+  market.activeNews.forEach(n => {
+    n.remaining--;
+    market.stocks.forEach(s => {
+      if (!n.ticker || n.ticker === s.ticker)
+        impacts[s.ticker] += n.impact * (n.remaining / n.duration);
+    });
+  });
+
+  market.stocks.forEach(s => {
+    const prev = s.price;
+    let next = gbmNextPrice(s.price, s.drift, s.vol, dt);
+    next *= (1 + impacts[s.ticker]);
+    if (next < 0.01) next = 0.01;
+
+    s.price = next;
+    if (next > s.high) s.high = next;
+    if (next < s.low)  s.low  = next;
+
+    const move = Math.abs(next - s.prevClose) / s.prevClose;
+    s.volume += Math.floor(1000 + 5000*move + Math.random()*2000);
+
+    s.history.push(next);
+    if (s.history.length > PRICE_HISTORY_LEN) s.history.shift();
+    s._prev = prev;
+  });
+
+  const idx = market.stocks.reduce((a,s)=>a+s.price,0)/market.stocks.length;
+  market.indexHistory.push(idx);
+  if (market.indexHistory.length > PRICE_HISTORY_LEN) market.indexHistory.shift();
+
+  // random news events (every ~30 ticks on average)
+  if (Math.random() < 0.033) triggerNews();
+}
+
+/* ── Execute Order (Algorithm 4) ── */
+function executeOrder(ticker, type, qty) {
+  const s = market.stocks.find(x => x.ticker === ticker);
+  if (!s) return { ok: false, msg: 'Stock not found' };
+  if (qty <= 0) return { ok: false, msg: 'Invalid quantity' };
+
+  const total = s.price * qty;
+  const comm  = total * COMMISSION_RATE;
+  const p     = market.portfolio;
+
+  if (type === 'BUY') {
+    if (p.cash < total + comm) return { ok: false, msg: 'Insufficient funds' };
+    p.cash -= (total + comm);
+    if (!p.holdings[ticker]) p.holdings[ticker] = { qty:0, avgCost:0 };
+    const h = p.holdings[ticker];
+    // VWAP update
+    h.avgCost = (h.qty * h.avgCost + qty * s.price) / (h.qty + qty);
+    h.qty += qty;
+    // market impact
+    s.price *= (1 + 0.0001 * qty/100);
+  } else {
+    const h = p.holdings[ticker];
+    if (!h || h.qty < qty) return { ok: false, msg: 'Insufficient shares' };
+    p.cash += (total - comm);
+    h.qty  -= qty;
+    s.price *= (1 - 0.0001 * qty/100);
+  }
+
+  p.txns.unshift({ ticker, type, qty, price: s.price, comm, ts: new Date() });
+  if (p.txns.length > TXN_HISTORY_LEN) p.txns.pop();
+
+  return { ok: true, msg: `${type} ${qty}×${ticker} @ $${s.price.toFixed(2)}`, comm };
+}
+
+/* ── Portfolio Value (Algorithm 5) ── */
+function portfolioValue() {
+  let val = market.portfolio.cash;
+  for (const [ticker, h] of Object.entries(market.portfolio.holdings)) {
+    if (h.qty === 0) continue;
+    const s = market.stocks.find(x=>x.ticker===ticker);
+    if (s) val += h.qty * s.price;
+  }
+  return val;
+}
+
+function investedValue() {
+  let val = 0;
+  for (const [ticker, h] of Object.entries(market.portfolio.holdings)) {
+    if (h.qty === 0) continue;
+    const s = market.stocks.find(x=>x.ticker===ticker);
+    if (s) val += h.qty * s.price;
+  }
+  return val;
+}
+
+function unrealizedPnl() {
+  let pnl = 0;
+  for (const [ticker, h] of Object.entries(market.portfolio.holdings)) {
+    if (h.qty === 0) continue;
+    const s = market.stocks.find(x=>x.ticker===ticker);
+    if (s) pnl += h.qty * (s.price - h.avgCost);
+  }
+  return pnl;
+}
+
+/* ── News System ── */
+const newsPool = [
+  { text:'Fed signals rate cut — markets rally', type:'positive', ticker:'', impact:0.008 },
+  { text:'Tech sector earnings beat forecasts', type:'positive', ticker:'APEX', impact:0.02 },
+  { text:'Inflation data hotter than expected', type:'negative', ticker:'', impact:-0.009 },
+  { text:'BLCK acquires rival in $2B deal', type:'positive', ticker:'BLCK', impact:0.04 },
+  { text:'Global supply chain disruption reported', type:'negative', ticker:'', impact:-0.012 },
+  { text:'ENRG signs major government contract', type:'positive', ticker:'ENRG', impact:0.035 },
+  { text:'DRIV recalls 50,000 vehicles — investigation', type:'negative', ticker:'DRIV', impact:-0.06 },
+  { text:'FinTech Labs granted banking license', type:'positive', ticker:'FNTK', impact:0.05 },
+  { text:'GRWT posts record Q3 revenue', type:'positive', ticker:'GRWT', impact:0.03 },
+  { text:'Credit markets tighten on recession fears', type:'negative', ticker:'', impact:-0.007 },
+  { text:'HYDX wins renewable energy tender', type:'positive', ticker:'HYDX', impact:0.025 },
+  { text:'CTRL software vulnerability disclosed', type:'negative', ticker:'CTRL', impact:-0.04 },
+];
+
+let currentNewsText = '';
+function triggerNews() {
+  const n = newsPool[Math.floor(Math.random()*newsPool.length)];
+  currentNewsText = n.text;
+  market.activeNews.push({ ticker: n.ticker||'', impact: n.impact, duration: 8, remaining: 8 });
+  showNews(n.text, n.type);
+}
+
+function showNews(text, type) {
+  const bar = document.getElementById('newsBar');
+  const nt  = document.getElementById('newsText');
+  nt.textContent = text;
+  bar.style.display = 'flex';
+  bar.style.borderTopColor = type==='positive' ? 'rgba(16,185,129,0.4)' : 'rgba(239,68,68,0.4)';
+  bar.style.background     = type==='positive' ? 'rgba(16,185,129,0.07)' : 'rgba(239,68,68,0.07)';
+  nt.style.color = type==='positive' ? '#10b981' : '#ef4444';
+  setTimeout(() => bar.style.display='none', 18000);
+}
+
+/* ══════════════════════════════════════════════════════════════
+ *  UI RENDERING
+ * ══════════════════════════════════════════════════════════════ */
+let selectedTicker = 'APEX';
+
+function fmt(n)  { return n >= 0 ? `+${n.toFixed(2)}` : n.toFixed(2); }
+function fmtUSD(n) { return '$' + Math.abs(n).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+
+function renderStockList() {
+  const el = document.getElementById('stockList');
+  el.innerHTML = '';
+  market.stocks.forEach(s => {
+    const chg = (s.price - s.prevClose)/s.prevClose*100;
+    const row = document.createElement('div');
+    row.className = 'stock-row' + (s.ticker===selectedTicker?' selected':'');
+    row.onclick = () => { selectedTicker = s.ticker; renderAll(); };
+
+    // mini sparkline
+    const cv = document.createElement('canvas');
+    cv.className='mini-chart'; cv.width=60; cv.height=28;
+    drawMiniChart(cv, s.history, chg>=0);
+
+    row.innerHTML = `
+      <div class="stock-ticker">${s.ticker}</div>
+      <div class="stock-info"><div class="stock-name">${s.name}</div></div>
+      <div>
+        <div class="stock-price">${fmtUSD(s.price)}</div>
+        <div class="stock-change ${chg>=0?'pos':'neg'}">${fmt(chg)}%</div>
+      </div>`;
+    row.insertBefore(cv, row.children[1]);
+    el.appendChild(row);
+  });
+}
+
+function drawMiniChart(canvas, data, isUp) {
+  if (!canvas || data.length < 2) return;
+  const ctx = canvas.getContext('2d');
+  const W=canvas.width, H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+  const min = Math.min(...data), max = Math.max(...data);
+  const range = max-min || 1;
+  const color = isUp ? '#10b981' : '#ef4444';
+  ctx.beginPath();
+  data.forEach((v,i)=>{
+    const x = (i/(data.length-1))*W;
+    const y = H - ((v-min)/range)*(H-4) - 2;
+    i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+function renderMainChart() {
+  const s = market.stocks.find(x=>x.ticker===selectedTicker);
+  if (!s) return;
+  const chg = (s.price-s.prevClose)/s.prevClose*100;
+  const isUp = chg >= 0;
+  document.getElementById('cTicker').textContent = s.ticker + ' — ' + s.name;
+  document.getElementById('cPrice').textContent  = fmtUSD(s.price);
+  document.getElementById('cPrice').className    = 'chart-price-big ' + (isUp?'pos':'neg');
+  document.getElementById('cChange').textContent = `${fmt(chg)}%  ${isUp?'▲':'▼'}`;
+  document.getElementById('cChange').className   = 'chart-change-big ' + (isUp?'pos':'neg');
+  document.getElementById('cOpen').textContent   = fmtUSD(s.open);
+  document.getElementById('cHigh').textContent   = fmtUSD(s.high);
+  document.getElementById('cLow').textContent    = fmtUSD(s.low);
+  document.getElementById('cVol').textContent    = s.volume.toLocaleString();
+
+  const rv = rollingVolatility(s.history, 20);
+  document.getElementById('cVol2').textContent = (rv*100).toFixed(1)+'%';
+
+  const h = market.portfolio.holdings[s.ticker];
+  document.getElementById('cHold').textContent = h ? h.qty+' shares' : '0 shares';
+
+  // Draw main chart
+  const canvas = document.getElementById('mainChart');
+  const W = canvas.parentElement.clientWidth - 32;
+  const H = 300;
+  canvas.width  = W * devicePixelRatio;
+  canvas.height = H * devicePixelRatio;
+  canvas.style.width  = W+'px';
+  canvas.style.height = H+'px';
+  const ctx = canvas.getContext('2d');
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  ctx.clearRect(0,0,W,H);
+
+  const data = s.history;
+  if (data.length < 2) return;
+  const min = Math.min(...data)*0.997;
+  const max = Math.max(...data)*1.003;
+  const range = max-min;
+  const pad = {l:50,r:10,t:10,b:28};
+  const cW = W-pad.l-pad.r, cH = H-pad.t-pad.b;
+
+  // grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth=1;
+  for (let i=0;i<5;i++) {
+    const y = pad.t + (i/4)*cH;
+    ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(W-pad.r,y); ctx.stroke();
+    const val = max - (i/4)*range;
+    ctx.fillStyle='rgba(107,122,153,0.8)'; ctx.font='10px JetBrains Mono,monospace';
+    ctx.textAlign='right'; ctx.fillText(val.toFixed(2), pad.l-4, y+4);
+  }
+
+  // area fill
+  const color = isUp ? '#10b981' : '#ef4444';
+  const grad = ctx.createLinearGradient(0,pad.t,0,pad.t+cH);
+  grad.addColorStop(0, (isUp?'rgba(16,185,129,0.3)':'rgba(239,68,68,0.3)'));
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+  ctx.beginPath();
+  data.forEach((v,i)=>{
+    const x = pad.l + (i/(data.length-1))*cW;
+    const y = pad.t + (1-(v-min)/range)*cH;
+    i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  const lastX = pad.l+cW, lastY = pad.t+(1-(data[data.length-1]-min)/range)*cH;
+  ctx.lineTo(lastX, pad.t+cH); ctx.lineTo(pad.l, pad.t+cH);
+  ctx.closePath(); ctx.fillStyle=grad; ctx.fill();
+
+  // line
+  ctx.beginPath();
+  data.forEach((v,i)=>{
+    const x = pad.l + (i/(data.length-1))*cW;
+    const y = pad.t + (1-(v-min)/range)*cH;
+    i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.strokeStyle=color; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
+
+  // current price line
+  ctx.beginPath();
+  ctx.moveTo(pad.l, lastY); ctx.lineTo(W-pad.r, lastY);
+  ctx.strokeStyle='rgba(255,255,255,0.15)'; ctx.lineWidth=1; ctx.setLineDash([4,4]);
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // dot at current
+  ctx.beginPath(); ctx.arc(lastX, lastY, 4, 0, Math.PI*2);
+  ctx.fillStyle=color; ctx.fill();
+
+  // x axis time labels
+  ctx.fillStyle='rgba(107,122,153,0.7)'; ctx.font='10px JetBrains Mono,monospace'; ctx.textAlign='center';
+  const labelCount = Math.min(6, data.length);
+  for (let i=0;i<labelCount;i++) {
+    const di = Math.floor(i/(labelCount-1)*(data.length-1));
+    const x  = pad.l + (di/(data.length-1))*cW;
+    ctx.fillText('T'+di, x, H-6);
+  }
+}
+
+function renderPortfolio() {
+  const pv  = portfolioValue();
+  const iv  = investedValue();
+  const pnl = unrealizedPnl();
+  const p   = market.portfolio;
+  const ret = (pv - INITIAL_CASH)/INITIAL_CASH*100;
+
+  document.getElementById('portVal').textContent = fmtUSD(pv);
+  document.getElementById('portCash').textContent = fmtUSD(p.cash);
+  document.getElementById('portInvested').textContent = fmtUSD(iv);
+  const pnlEl = document.getElementById('portPnl');
+  pnlEl.textContent = (pnl>=0?'+':'-') + fmtUSD(pnl);
+  pnlEl.style.color = pnl>=0 ? '#10b981' : '#ef4444';
+  const investPct = Math.min(100,(iv/pv*100)||0);
+  document.getElementById('portBarFill').style.width = investPct+'%';
+  document.getElementById('portPct').textContent = investPct.toFixed(0)+'% invested';
+  const retEl = document.getElementById('portReturn');
+  retEl.textContent = 'Return: ' + fmt(ret)+'%';
+  retEl.style.color = ret>=0 ? '#10b981' : '#ef4444';
+
+  // holdings
+  const hDiv = document.getElementById('holdings');
+  const held = Object.entries(p.holdings).filter(([,h])=>h.qty>0);
+  if (held.length===0) {
+    hDiv.innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);font-size:12px">No positions yet</div>';
+  } else {
+    hDiv.innerHTML = held.map(([ticker,h])=>{
+      const s = market.stocks.find(x=>x.ticker===ticker);
+      const mv = h.qty * (s?s.price:0);
+      const pnl2 = h.qty * ((s?s.price:0) - h.avgCost);
+      return `<div class="holding-row">
+        <div class="hold-ticker">${ticker}</div>
+        <div class="hold-info">
+          <div class="hold-qty">${h.qty} shares</div>
+          <div class="hold-avg">Avg: ${fmtUSD(h.avgCost)}</div>
+        </div>
+        <div class="hold-val">
+          <div class="hold-valnum">${fmtUSD(mv)}</div>
+          <div class="hold-pnl ${pnl2>=0?'pos':'neg'}">${pnl2>=0?'+':''}${fmtUSD(pnl2)}</div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // transactions
+  const tDiv = document.getElementById('txnList');
+  if (p.txns.length===0) {
+    tDiv.innerHTML = '<div style="padding:14px;text-align:center;color:var(--muted);font-size:11px">No trades yet</div>';
+  } else {
+    tDiv.innerHTML = p.txns.slice(0,20).map(t=>`
+      <div class="txn-row">
+        <span class="txn-side-${t.type.toLowerCase()}">${t.type}</span>
+        <span style="font-family:var(--mono)">${t.qty}×${t.ticker}</span>
+        <span style="font-family:var(--mono);color:var(--muted)">${fmtUSD(t.price)}</span>
+      </div>`).join('');
+  }
+}
+
+function renderIndexCharts() {
+  const data = market.indexHistory;
+  const isUp = data[data.length-1] >= data[0];
+  const color = isUp ? '#10b981' : '#ef4444';
+
+  function draw(canvasId, W, H) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || data.length < 2) return;
+    canvas.width=W*devicePixelRatio; canvas.height=H*devicePixelRatio;
+    const ctx=canvas.getContext('2d'); ctx.scale(devicePixelRatio,devicePixelRatio);
+    ctx.clearRect(0,0,W,H);
+    const min=Math.min(...data), max=Math.max(...data), range=max-min||1;
+    ctx.beginPath();
+    data.forEach((v,i)=>{
+      const x=(i/(data.length-1))*W, y=H-((v-min)/range)*(H-4)-2;
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.strokeStyle=color; ctx.lineWidth=1.5; ctx.stroke();
+  }
+
+  draw('indexCanvas', 200, 56);
+  draw('indexMini', 248, 56);
+
+  const idx = data[data.length-1];
+  const chg = (idx-market.indexBase)/market.indexBase*100;
+  document.getElementById('hIndex').textContent = idx.toFixed(2);
+  const ie = document.getElementById('hIdxChg');
+  ie.textContent = fmt(chg)+'%';
+  ie.style.color = chg>=0?'#10b981':'#ef4444';
+  document.getElementById('hTick').textContent = market.tick;
+}
+
+function renderAll() {
+  renderStockList();
+  renderMainChart();
+  renderPortfolio();
+  renderIndexCharts();
+}
+
+/* ── Trade UI ── */
+function populateTradeStock() {
+  const sel = document.getElementById('tradeStock');
+  sel.innerHTML = market.stocks.map(s=>`<option value="${s.ticker}">${s.ticker} — ${s.name}</option>`).join('');
+  sel.value = selectedTicker;
+}
+
+function updateTradeCost() {
+  const ticker = document.getElementById('tradeStock').value;
+  const qty    = parseInt(document.getElementById('tradeQty').value)||0;
+  const s      = market.stocks.find(x=>x.ticker===ticker);
+  if (!s || qty<=0) { document.getElementById('tradeCost').textContent='—'; return; }
+  const total = s.price*qty, comm = total*COMMISSION_RATE;
+  document.getElementById('tradeCost').textContent =
+    `Cost: ${fmtUSD(total)}  |  Commission: ${fmtUSD(comm)}`;
+}
+
+function executeTrade(type) {
+  const ticker = document.getElementById('tradeStock').value;
+  const qty    = parseInt(document.getElementById('tradeQty').value)||0;
+  const res    = executeOrder(ticker, type, qty);
+  showToast(res.msg, res.ok);
+  if (res.ok) { selectedTicker = ticker; renderAll(); }
+}
+
+/* ── Toast ── */
+function showToast(msg, ok) {
+  const t = document.getElementById('toast');
+  t.textContent = (ok ? '✓ ' : '✗ ') + msg;
+  t.className = 'show ' + (ok?'ok':'err');
+  setTimeout(()=>t.className='', 3200);
+}
+
+/* ── Speed / Pause ── */
+let simInterval = null;
+let paused = false;
+let simSpeed = 1200;
+
+function setSpeed(ms) {
+  simSpeed = ms;
+  ['spd1','spd2','spd3'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  if (ms===2000) document.getElementById('spd2').classList.add('active');
+  else if (ms===1200) document.getElementById('spd1').classList.add('active');
+  else   document.getElementById('spd3').classList.add('active');
+  if (!paused) startSim();
+}
+
+function togglePause() {
+  paused = !paused;
+  const btn = document.getElementById('pauseBtn');
+  btn.textContent = paused ? '▶ Resume' : '⏸ Pause';
+  btn.classList.toggle('paused', paused);
+  document.getElementById('tickDot').style.animationPlayState = paused?'paused':'running';
+  if (paused) clearInterval(simInterval); else startSim();
+}
+
+function startSim() {
+  clearInterval(simInterval);
+  simInterval = setInterval(()=>{
+    const prevPrices = {};
+    market.stocks.forEach(s=>prevPrices[s.ticker]=s.price);
+    marketTick();
+    // flash changed rows
+    market.stocks.forEach(s=>{
+      const up = s.price >= prevPrices[s.ticker];
+      const rows = document.querySelectorAll('.stock-row');
+      rows.forEach(r=>{
+        if (r.querySelector('.stock-ticker')?.textContent===s.ticker) {
+          r.classList.remove('flash-up','flash-down');
+          void r.offsetWidth;
+          r.classList.add(up?'flash-up':'flash-down');
+        }
+      });
+    });
+    renderAll();
+    updateTradeCost();
+  }, simSpeed);
+}
+
+/* ── Init ── */
+populateTradeStock();
+renderAll();
+updateTradeCost();
+startSim();
+</script>
+</body>
+</html>
